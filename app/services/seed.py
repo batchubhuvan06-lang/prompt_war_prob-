@@ -10,15 +10,6 @@ from app.models import ExtractedAttributes, ReportCreate
 from app.services.gemini import GeminiClient
 from app.services.matching import run_matching_for_report
 
-_CITIES: dict[str, tuple[str, float, float]] = {
-    "Hyderabad": ("Banjara Hills Road No. 12", 17.4156, 78.4347),
-    "Bengaluru": ("Indiranagar Metro Station", 12.9784, 77.6408),
-    "Chennai": ("T. Nagar Bus Terminus", 13.0418, 80.2341),
-    "Mumbai": ("Bandra West Station", 19.0544, 72.8402),
-    "Delhi": ("Connaught Place Block B", 28.6315, 77.2167),
-    "Visakhapatnam": ("RK Beach Promenade", 17.7143, 83.3236),
-}
-
 
 def _sample_catalog() -> list[dict[str, Any]]:
     """Return 30 sample listings (15 lost, 15 found) with 6 pairs, all 12 categories, and decoys."""

@@ -130,6 +130,30 @@ def _generate_non_public_questions(
     return FallbackGeminiClient().generate_questions(found_item)
 
 
+def _ensure_questions_exist(
+    conn: sqlite3.Connection,
+    match_id: int,
+    ctx: sqlite3.Row,
+    gemini: GeminiClient,
+) -> list[VerificationQuestionItem]:
+    """Fetch existing verification questions or generate and persist them once."""
+    questions = get_verification_challenge(conn, match_id)
+    if questions is not None:
+        return questions
+
+    questions = _generate_non_public_questions(gemini, _found_item_dict(ctx))
+    save_verification_challenge(conn, match_id, questions)
+    if ctx["match_status"] == "suggested":
+        transition_match(conn, match_id, "verification_pending")
+    record_event(
+        conn,
+        int(ctx["lost_report_id"]),
+        "verification_started",
+        f"Generated {len(questions)} verification question(s) for match #{match_id}.",
+    )
+    return questions
+
+
 def get_or_create_questions(
     conn: sqlite3.Connection,
     match_id: int,
@@ -141,21 +165,10 @@ def get_or_create_questions(
     if ctx is None:
         raise HTTPException(status_code=404, detail="Match not found.")
 
-    questions = get_verification_challenge(conn, match_id)
-    if questions is None:
-        questions = _generate_non_public_questions(gemini, _found_item_dict(ctx))
-        save_verification_challenge(conn, match_id, questions)
-        if ctx["match_status"] == "suggested":
-            transition_match(conn, match_id, "verification_pending")
-        record_event(
-            conn,
-            int(ctx["lost_report_id"]),
-            "verification_started",
-            f"Generated {len(questions)} verification question(s) for match #{match_id}.",
-        )
-
+    questions = _ensure_questions_exist(conn, match_id, ctx, gemini)
     updated = get_match_context(conn, match_id)
-    assert updated is not None
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Match not found.")
     return VerificationQuestionsResponse(
         match_id=match_id,
         status=updated["match_status"],
@@ -176,6 +189,158 @@ def _assert_token_allowed(provided_token: str, expected_hash: str, is_sample: in
             status_code=403,
             detail="You do not have permission for this action.",
         )
+
+
+def _handle_verification_pass(
+    conn: sqlite3.Connection,
+    match_id: int,
+    ctx: sqlite3.Row,
+    new_attempts: int,
+    attempts_remaining: int,
+    claimant_label: str,
+) -> VerificationResultResponse:
+    """Atomically claim found item, issue handover PIN, and hold competing matches."""
+    lost_id = int(ctx["lost_report_id"])
+    found_id = int(ctx["found_report_id"])
+
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    winner = conn.execute(
+        """
+        SELECT id FROM matches
+        WHERE found_report_id = ?
+          AND id != ?
+          AND status IN ('verified', 'handover_pending', 'returned')
+        """,
+        (found_id, match_id),
+    ).fetchone()
+    if winner is not None:
+        transition_match(conn, match_id, "on_hold")
+        insert_notification(
+            conn,
+            lost_id,
+            ctx["lost_reporter_name"],
+            match_id,
+            "match_on_hold",
+            f"Match #{match_id} was placed on hold because another claimant already verified this item.",
+        )
+        conn.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="Another claimant has already verified this found item.",
+        )
+
+    pin = f"{secrets.randbelow(1_000_000):06d}"
+    update_match_attempts(conn, match_id, new_attempts)
+    transition_match(conn, match_id, "verified")
+    transition_report(conn, lost_id, "verified")
+    transition_report(conn, found_id, "verified")
+    set_handover_pin_hash(conn, match_id, hash_token(pin))
+
+    competing = conn.execute(
+        """
+        SELECT m.id, m.lost_report_id, l.reporter_name AS lost_name
+        FROM matches m
+        JOIN reports l ON l.id = m.lost_report_id
+        WHERE m.found_report_id = ?
+          AND m.id != ?
+          AND m.status IN ('suggested', 'verification_pending')
+        """,
+        (found_id, match_id),
+    ).fetchall()
+    for comp in competing:
+        transition_match(conn, int(comp["id"]), "on_hold")
+        insert_notification(
+            conn,
+            int(comp["lost_report_id"]),
+            comp["lost_name"],
+            int(comp["id"]),
+            "match_on_hold",
+            f"Match #{comp['id']} was placed on hold because another claimant verified the found item.",
+        )
+
+    record_event(conn, lost_id, "verification_passed", f"Ownership verified for match #{match_id}.")
+    record_event(
+        conn,
+        lost_id,
+        "handover_code_issued",
+        f"6-digit handover PIN issued for match #{match_id}.",
+    )
+    record_event(
+        conn,
+        found_id,
+        "handover_code_issued",
+        f"Owner verified for match #{match_id}; awaiting handover PIN confirmation.",
+    )
+    notify_both_parties(
+        conn=conn,
+        lost_report_id=lost_id,
+        found_report_id=found_id,
+        lost_reporter_name=ctx["lost_reporter_name"],
+        found_reporter_name=ctx["found_reporter_name"],
+        match_id=match_id,
+        event_type="verification_passed",
+        lost_message=(
+            f"Ownership verified for match #{match_id}! Share your 6-digit handover PIN with the finder at meetup."
+        ),
+        found_message=(
+            f"Owner '{claimant_label}' passed ownership verification for match #{match_id}."
+        ),
+    )
+    return VerificationResultResponse(
+        passed=True,
+        attempts_remaining=attempts_remaining,
+        locked=False,
+        handover_pin=pin,
+    )
+
+
+def _handle_verification_fail(
+    conn: sqlite3.Connection,
+    match_id: int,
+    ctx: sqlite3.Row,
+    new_attempts: int,
+    attempts_remaining: int,
+    locked: bool,
+    claimant_label: str,
+) -> VerificationResultResponse:
+    """Record failed verification attempt, lock if exhausted, and notify both parties."""
+    lost_id = int(ctx["lost_report_id"])
+    found_id = int(ctx["found_report_id"])
+
+    update_match_attempts(conn, match_id, new_attempts)
+    transition_match(conn, match_id, "locked" if locked else "verification_pending")
+
+    event_type = "verification_locked" if locked else "verification_failed"
+    record_event(
+        conn,
+        lost_id,
+        event_type,
+        f"Verification failed for match #{match_id} ({attempts_remaining} attempt(s) remaining).",
+    )
+    suffix = (
+        f" Match is now locked after {new_attempts} failed attempts."
+        if locked
+        else f" {attempts_remaining} attempt(s) remaining."
+    )
+    notify_both_parties(
+        conn=conn,
+        lost_report_id=lost_id,
+        found_report_id=found_id,
+        lost_reporter_name=ctx["lost_reporter_name"],
+        found_reporter_name=ctx["found_reporter_name"],
+        match_id=match_id,
+        event_type=event_type,
+        lost_message=f"Verification failed for match #{match_id}.{suffix}",
+        found_message=(
+            f"A verification attempt by '{claimant_label}' failed for match #{match_id}.{suffix}"
+        ),
+    )
+    return VerificationResultResponse(
+        passed=False,
+        attempts_remaining=attempts_remaining,
+        locked=locked,
+    )
 
 
 def submit_verification_answers(
@@ -206,26 +371,14 @@ def submit_verification_answers(
             detail=f"Verification is no longer open (current status: {status}).",
         )
 
-    found_item = _found_item_dict(ctx)
-    questions = get_verification_challenge(conn, match_id)
-    if questions is None:
-        questions = _generate_non_public_questions(gemini, found_item)
-        save_verification_challenge(conn, match_id, questions)
-        if status == "suggested":
-            transition_match(conn, match_id, "verification_pending")
-        record_event(
-            conn,
-            int(ctx["lost_report_id"]),
-            "verification_started",
-            f"Generated {len(questions)} verification question(s) for match #{match_id}.",
-        )
-
+    questions = _ensure_questions_exist(conn, match_id, ctx, gemini)
     if len(req.answers) != len(questions):
         raise HTTPException(
             status_code=422,
             detail=f"Expected {len(questions)} answer(s) for this verification challenge.",
         )
 
+    found_item = _found_item_dict(ctx)
     try:
         grade = gemini.grade_answers(questions, req.answers, found_item)
     except VerificationUnavailableError as exc:
@@ -254,139 +407,11 @@ def submit_verification_answers(
     claimant_label = req.claimant_name or ctx["lost_reporter_name"]
 
     if passed:
-        conn.commit()
-        conn.execute("BEGIN IMMEDIATE")
-        winner = conn.execute(
-            """
-            SELECT id FROM matches
-            WHERE found_report_id = ?
-              AND id != ?
-              AND status IN ('verified', 'handover_pending', 'returned')
-            """,
-            (int(ctx["found_report_id"]), match_id),
-        ).fetchone()
-        if winner is not None:
-            transition_match(conn, match_id, "on_hold")
-            insert_notification(
-                conn,
-                int(ctx["lost_report_id"]),
-                ctx["lost_reporter_name"],
-                match_id,
-                "match_on_hold",
-                f"Match #{match_id} was placed on hold because another claimant already verified this item.",
-            )
-            conn.commit()
-            raise HTTPException(
-                status_code=409,
-                detail="Another claimant has already verified this found item.",
-            )
-
-        pin = f"{secrets.randbelow(1_000_000):06d}"
-        update_match_attempts(conn, match_id, new_attempts)
-        transition_match(conn, match_id, "verified")
-        transition_report(conn, int(ctx["lost_report_id"]), "verified")
-        transition_report(conn, int(ctx["found_report_id"]), "verified")
-        set_handover_pin_hash(conn, match_id, hash_token(pin))
-
-        # Put all competing matches for the same found_report_id on_hold
-        competing = conn.execute(
-            """
-            SELECT m.id, m.lost_report_id, l.reporter_name AS lost_name
-            FROM matches m
-            JOIN reports l ON l.id = m.lost_report_id
-            WHERE m.found_report_id = ?
-              AND m.id != ?
-              AND m.status IN ('suggested', 'verification_pending')
-            """,
-            (int(ctx["found_report_id"]), match_id),
-        ).fetchall()
-        for comp in competing:
-            transition_match(conn, int(comp["id"]), "on_hold")
-            insert_notification(
-                conn,
-                int(comp["lost_report_id"]),
-                comp["lost_name"],
-                int(comp["id"]),
-                "match_on_hold",
-                f"Match #{comp['id']} was placed on hold because another claimant verified the found item.",
-            )
-
-        record_event(
-            conn,
-            int(ctx["lost_report_id"]),
-            "verification_passed",
-            f"Ownership verified for match #{match_id}.",
+        return _handle_verification_pass(
+            conn, match_id, ctx, new_attempts, attempts_remaining, claimant_label
         )
-        record_event(
-            conn,
-            int(ctx["lost_report_id"]),
-            "handover_code_issued",
-            f"6-digit handover PIN issued for match #{match_id}.",
-        )
-        record_event(
-            conn,
-            int(ctx["found_report_id"]),
-            "handover_code_issued",
-            f"Owner verified for match #{match_id}; awaiting handover PIN confirmation.",
-        )
-        notify_both_parties(
-            conn=conn,
-            lost_report_id=int(ctx["lost_report_id"]),
-            found_report_id=int(ctx["found_report_id"]),
-            lost_reporter_name=ctx["lost_reporter_name"],
-            found_reporter_name=ctx["found_reporter_name"],
-            match_id=match_id,
-            event_type="verification_passed",
-            lost_message=(
-                f"Ownership verified for match #{match_id}! Share your 6-digit handover PIN with the finder at meetup."
-            ),
-            found_message=(
-                f"Owner '{claimant_label}' passed ownership verification for match #{match_id}."
-            ),
-        )
-        return VerificationResultResponse(
-            passed=True,
-            attempts_remaining=attempts_remaining,
-            locked=False,
-            handover_pin=pin,
-        )
-
-    update_match_attempts(conn, match_id, new_attempts)
-    if locked:
-        transition_match(conn, match_id, "locked")
-    else:
-        transition_match(conn, match_id, "verification_pending")
-
-    event_type = "verification_locked" if locked else "verification_failed"
-    record_event(
-        conn,
-        int(ctx["lost_report_id"]),
-        event_type,
-        f"Verification failed for match #{match_id} ({attempts_remaining} attempt(s) remaining).",
-    )
-    suffix = (
-        " Match is now locked after 3 failed attempts."
-        if locked
-        else f" {attempts_remaining} attempt(s) remaining."
-    )
-    notify_both_parties(
-        conn=conn,
-        lost_report_id=int(ctx["lost_report_id"]),
-        found_report_id=int(ctx["found_report_id"]),
-        lost_reporter_name=ctx["lost_reporter_name"],
-        found_reporter_name=ctx["found_reporter_name"],
-        match_id=match_id,
-        event_type=event_type,
-        lost_message=f"Verification failed for match #{match_id}.{suffix}",
-        found_message=(
-            f"A verification attempt by '{claimant_label}' failed for match #{match_id}.{suffix}"
-        ),
-    )
-
-    return VerificationResultResponse(
-        passed=False,
-        attempts_remaining=attempts_remaining,
-        locked=locked,
+    return _handle_verification_fail(
+        conn, match_id, ctx, new_attempts, attempts_remaining, locked, claimant_label
     )
 
 

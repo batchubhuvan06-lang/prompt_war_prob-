@@ -160,6 +160,114 @@ def validate_suggested_report(
     return dict(row)
 
 
+def _compute_image_scores(
+    target: dict[str, Any],
+    top_candidates: list[dict[str, Any]],
+    gemini: GeminiClient,
+    upload_dir: str,
+) -> dict[int, int]:
+    """Compare target thumbnail against up to MAX_IMAGE_COMPARE_CANDIDATES thumbnails."""
+    target_thumb = make_thumbnail_bytes(upload_dir, target.get("image_filename"))
+    if target_thumb is None:
+        return {}
+
+    cand_thumbs: list[tuple[int, bytes, str]] = []
+    for cand in top_candidates[:MAX_IMAGE_COMPARE_CANDIDATES]:
+        c_thumb = make_thumbnail_bytes(upload_dir, cand.get("image_filename"))
+        if c_thumb is not None:
+            cand_thumbs.append((int(cand["id"]), c_thumb[0], c_thumb[1]))
+    if not cand_thumbs:
+        return {}
+
+    return {
+        img_res.candidate_id: img_res.image_score
+        for img_res in gemini.compare_images(target_thumb, cand_thumbs)
+    }
+
+
+def _compute_composite_score(
+    target: dict[str, Any],
+    cand: dict[str, Any],
+    item: Any,
+    img_score: int | None,
+    max_distance_km: float,
+) -> tuple[int, int, int, int]:
+    """Compute (final_score, text_score, loc_score, time_score) for a candidate pair."""
+    has_gps = _has_coords(target) and _has_coords(cand)
+    if has_gps:
+        dist_km = haversine_km(
+            float(target["lat"]),
+            float(target["lng"]),
+            float(cand["lat"]),
+            float(cand["lng"]),
+        )
+        loc_score = compute_location_score(dist_km, max_distance_km)
+    else:
+        loc_score = compute_text_location_score(target, cand)
+
+    time_score = compute_time_score(target["occurred_at"], cand["occurred_at"])
+    text_score = item.score
+
+    loc_weight = 0.15 if has_gps else 0.08
+    time_weight = 0.10 if has_gps else 0.07
+    img_weight = 0.25 if img_score is not None else 0.0
+    text_weight = round(1.0 - img_weight - loc_weight - time_weight, 2)
+
+    final_score = int(
+        round(
+            text_weight * text_score
+            + img_weight * (img_score or 0)
+            + loc_weight * loc_score
+            + time_weight * time_score
+        )
+    )
+    if item.colour_only or item.category_only:
+        final_score = min(50, final_score)
+    return max(0, min(100, final_score)), text_score, loc_score, time_score
+
+
+def _record_new_match_events(
+    conn: sqlite3.Connection,
+    lost_row: dict[str, Any],
+    found_row: dict[str, Any],
+    match_id: int,
+    final_score: int,
+    method: str,
+) -> None:
+    """Update open report statuses, log timeline events, and notify both parties."""
+    lost_id = int(lost_row["id"])
+    found_id = int(found_row["id"])
+    if lost_row["status"] == "open":
+        transition_report(conn, lost_id, "potential_match")
+    if found_row["status"] == "open":
+        transition_report(conn, found_id, "potential_match")
+
+    for rid in (lost_id, found_id):
+        record_event(
+            conn, rid, "match_scored", f"Match #{match_id} scored {final_score}% ({method})."
+        )
+
+    notify_both_parties(
+        conn=conn,
+        lost_report_id=lost_id,
+        found_report_id=found_id,
+        lost_reporter_name=lost_row["reporter_name"],
+        found_reporter_name=found_row["reporter_name"],
+        match_id=match_id,
+        event_type="new_match",
+        lost_message=(
+            f"Potential match #{match_id} ({final_score}%) found for your lost "
+            f"item '{lost_row['short_summary']}' near {found_row['location_label']}."
+        ),
+        found_message=(
+            f"Potential match #{match_id} ({final_score}%) for the item you found "
+            f"'{found_row['short_summary']}'."
+        ),
+    )
+    record_event(conn, lost_id, "notified", f"Notified owner about match #{match_id}.")
+    record_event(conn, found_id, "notified", f"Notified finder about match #{match_id}.")
+
+
 def run_matching_for_report(
     conn: sqlite3.Connection,
     report_id: int,
@@ -207,19 +315,7 @@ def run_matching_for_report(
         ai_scores = gemini.score_candidates(target, top_candidates)
         method = "ai"
 
-    image_scores: dict[int, int] = {}
-    target_thumb = make_thumbnail_bytes(settings.upload_dir, target.get("image_filename"))
-    if target_thumb is not None:
-        cand_thumbs: list[tuple[int, bytes, str]] = []
-        for cand in top_candidates[:MAX_IMAGE_COMPARE_CANDIDATES]:
-            c_thumb = make_thumbnail_bytes(
-                settings.upload_dir, cand.get("image_filename")
-            )
-            if c_thumb is not None:
-                cand_thumbs.append((int(cand["id"]), c_thumb[0], c_thumb[1]))
-        if cand_thumbs:
-            for img_res in gemini.compare_images(target_thumb, cand_thumbs):
-                image_scores[img_res.candidate_id] = img_res.image_score
+    image_scores = _compute_image_scores(target, top_candidates, gemini, settings.upload_dir)
 
     new_matches = 0
     for item in ai_scores:
@@ -227,58 +323,18 @@ def run_matching_for_report(
             continue
 
         cand = cand_by_id[item.candidate_id]
-        has_gps = _has_coords(target) and _has_coords(cand)
-        if has_gps:
-            dist_km = haversine_km(
-                float(target["lat"]),
-                float(target["lng"]),
-                float(cand["lat"]),
-                float(cand["lng"]),
-            )
-            loc_score = compute_location_score(dist_km, settings.match_distance_km)
-        else:
-            loc_score = compute_text_location_score(target, cand)
-
-        time_score = compute_time_score(target["occurred_at"], cand["occurred_at"])
-        text_score = item.score
         img_score = image_scores.get(item.candidate_id)
-
-        loc_weight = 0.15 if has_gps else 0.08
-        time_weight = 0.10 if has_gps else 0.07
-        if img_score is not None:
-            text_weight = round(1.0 - 0.25 - loc_weight - time_weight, 2)
-            final_score = int(
-                round(
-                    text_weight * text_score
-                    + 0.25 * img_score
-                    + loc_weight * loc_score
-                    + time_weight * time_score
-                )
-            )
-        else:
-            text_weight = round(1.0 - loc_weight - time_weight, 2)
-            final_score = int(
-                round(
-                    text_weight * text_score
-                    + loc_weight * loc_score
-                    + time_weight * time_score
-                )
-            )
-
-        if item.colour_only or item.category_only:
-            final_score = min(50, final_score)
-
-        final_score = max(0, min(100, final_score))
+        final_score, text_score, loc_score, time_score = _compute_composite_score(
+            target, cand, item, img_score, settings.match_distance_km
+        )
         is_browse = item.candidate_id in browse_ids
 
         if not is_browse and final_score < settings.match_score_threshold:
             continue
 
-        if target["kind"] == "lost":
-            lost_row, found_row = target, cand
-        else:
-            lost_row, found_row = cand, target
-
+        lost_row, found_row = (
+            (target, cand) if target["kind"] == "lost" else (cand, target)
+        )
         match_id, is_new = upsert_match(
             conn=conn,
             lost_report_id=int(lost_row["id"]),
@@ -294,50 +350,5 @@ def run_matching_for_report(
         )
         if is_new:
             new_matches += 1
-            if lost_row["status"] == "open":
-                transition_report(conn, int(lost_row["id"]), "potential_match")
-            if found_row["status"] == "open":
-                transition_report(conn, int(found_row["id"]), "potential_match")
-
-            record_event(
-                conn,
-                int(lost_row["id"]),
-                "match_scored",
-                f"Match #{match_id} scored {final_score}% ({method}).",
-            )
-            record_event(
-                conn,
-                int(found_row["id"]),
-                "match_scored",
-                f"Match #{match_id} scored {final_score}% ({method}).",
-            )
-            notify_both_parties(
-                conn=conn,
-                lost_report_id=int(lost_row["id"]),
-                found_report_id=int(found_row["id"]),
-                lost_reporter_name=lost_row["reporter_name"],
-                found_reporter_name=found_row["reporter_name"],
-                match_id=match_id,
-                event_type="new_match",
-                lost_message=(
-                    f"Potential match #{match_id} ({final_score}%) found for your lost "
-                    f"item '{lost_row['short_summary']}' near {found_row['location_label']}."
-                ),
-                found_message=(
-                    f"Potential match #{match_id} ({final_score}%) for the item you found "
-                    f"'{found_row['short_summary']}'."
-                ),
-            )
-            record_event(
-                conn,
-                int(lost_row["id"]),
-                "notified",
-                f"Notified owner about match #{match_id}.",
-            )
-            record_event(
-                conn,
-                int(found_row["id"]),
-                "notified",
-                f"Notified finder about match #{match_id}.",
-            )
+            _record_new_match_events(conn, lost_row, found_row, match_id, final_score, method)
     return new_matches

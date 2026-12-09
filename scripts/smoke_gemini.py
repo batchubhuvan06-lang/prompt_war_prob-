@@ -4,7 +4,6 @@ Usage:
     GEMINI_API_KEY=... python scripts/smoke_gemini.py
 """
 
-import os
 import sys
 
 from app.config import get_settings

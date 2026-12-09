@@ -11,7 +11,6 @@ from fastapi import (
     Depends,
     File,
     Form,
-    Header,
     HTTPException,
     Request,
     UploadFile,
@@ -32,11 +31,15 @@ from app.db import (
     record_event,
 )
 from app.models import (
+    ItemCategory,
     ReportCreate,
     ReportCreateResponse,
+    ReportKind,
     ReportPublic,
+    ReportStatus,
     TimelineEventPublic,
 )
+from app.routes.deps import require_report_token
 from app.services.images import process_and_save_image
 from app.services.matching import run_matching_for_report, validate_suggested_report
 from app.services.rate_limit import rate_limit_dependency
@@ -72,19 +75,21 @@ async def create_report(
     """Intake agent endpoint: validate input, check duplicates, extract attributes, and match."""
     resolved_place = (place or location_label or "").strip()
     try:
-        payload = ReportCreate(
-            kind=kind,  # type: ignore[arg-type]
-            category=category,  # type: ignore[arg-type]
-            reporter_name=reporter_name,
-            reporter_contact=reporter_contact,
-            description=description,
-            place=resolved_place,
-            city=city,
-            lat=lat,
-            lng=lng,
-            occurred_at=occurred_at,  # type: ignore[arg-type]
-            private_detail=private_detail,
-            suggested_report_id=suggested_report_id,
+        payload = ReportCreate.model_validate(
+            {
+                "kind": kind,
+                "category": category,
+                "reporter_name": reporter_name,
+                "reporter_contact": reporter_contact,
+                "description": description,
+                "place": resolved_place,
+                "city": city,
+                "lat": lat,
+                "lng": lng,
+                "occurred_at": occurred_at,
+                "private_detail": private_detail,
+                "suggested_report_id": suggested_report_id,
+            }
         )
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors()) from exc
@@ -156,13 +161,9 @@ async def create_report(
 def get_report_timeline(
     request: Request,
     report_id: int,
-    x_report_token: Annotated[str | None, Header(alias="X-Report-Token")] = None,
+    token: str = Depends(require_report_token),
 ) -> list[TimelineEventPublic]:
     """Return the agent workflow timeline for a report (requires owning X-Report-Token)."""
-    if not x_report_token or not x_report_token.strip():
-        raise HTTPException(status_code=401, detail="X-Report-Token header is required.")
-
-    token = x_report_token.strip()
     settings: Settings = request.app.state.settings
     provided_hash = hash_token(token)
     with get_conn(settings.db_path) as conn:
@@ -185,9 +186,9 @@ def get_report_timeline(
 @router.get("", response_model=list[ReportPublic])
 def get_reports(
     request: Request,
-    kind: str | None = None,
-    category: str | None = None,
-    status_filter: str | None = None,
+    kind: ReportKind | None = None,
+    category: ItemCategory | None = None,
+    status_filter: ReportStatus | None = None,
 ) -> list[ReportPublic]:
     """List public lost and found reports (never includes private_detail or token_hash)."""
     settings: Settings = request.app.state.settings

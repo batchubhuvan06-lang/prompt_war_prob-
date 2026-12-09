@@ -261,7 +261,8 @@ def insert_report(
     )
     report_id = cursor.lastrowid
     row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
-    assert row is not None
+    if row is None:
+        raise RuntimeError("Failed to fetch newly inserted report.")
     return _row_to_report_public(row)
 
 
@@ -412,7 +413,8 @@ def upsert_match(
             utc_now_iso(),
         ),
     )
-    assert cursor.lastrowid is not None
+    if cursor.lastrowid is None:
+        raise RuntimeError("Failed to insert match record.")
     return int(cursor.lastrowid), True
 
 
@@ -606,7 +608,8 @@ def insert_notification(
         """,
         (report_id, recipient_name, match_id, event_type, message, created_at),
     )
-    assert cursor.lastrowid is not None
+    if cursor.lastrowid is None:
+        raise RuntimeError("Failed to insert notification record.")
     return NotificationPublic(
         id=int(cursor.lastrowid),
         report_id=report_id,

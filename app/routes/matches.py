@@ -1,7 +1,6 @@
 """Routes for viewing matches, verifying ownership, and 6-digit PIN handover."""
 
-from typing import Annotated
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.config import Settings
 from app.db import get_conn, list_matches
@@ -13,6 +12,7 @@ from app.models import (
     VerificationResultResponse,
     VerificationSubmitRequest,
 )
+from app.routes.deps import require_report_token
 from app.services.rate_limit import rate_limit_dependency
 from app.services.verification import (
     confirm_handover_pin,
@@ -59,17 +59,14 @@ def verify_match(
     request: Request,
     match_id: int,
     body: VerificationSubmitRequest,
-    x_report_token: Annotated[str | None, Header(alias="X-Report-Token")] = None,
+    report_token: str = Depends(require_report_token),
 ) -> VerificationResultResponse:
     """Submit ownership answers (requires lost-report owner's X-Report-Token)."""
-    if not x_report_token or not x_report_token.strip():
-        raise HTTPException(status_code=401, detail="X-Report-Token header is required.")
-
     settings: Settings = request.app.state.settings
     gemini = request.app.state.gemini
     with get_conn(settings.db_path) as conn:
         return submit_verification_answers(
-            conn, match_id, x_report_token.strip(), body, gemini, settings
+            conn, match_id, report_token, body, gemini, settings
         )
 
 
@@ -82,14 +79,9 @@ def confirm_handover(
     request: Request,
     match_id: int,
     body: HandoverConfirmRequest,
-    x_report_token: Annotated[str | None, Header(alias="X-Report-Token")] = None,
+    report_token: str = Depends(require_report_token),
 ) -> RecoveryResponse:
     """Confirm 6-digit handover PIN (finder only) and mark both reports recovered."""
-    if not x_report_token or not x_report_token.strip():
-        raise HTTPException(status_code=401, detail="X-Report-Token header is required.")
-
     settings: Settings = request.app.state.settings
     with get_conn(settings.db_path) as conn:
-        return confirm_handover_pin(
-            conn, match_id, x_report_token.strip(), body.pin
-        )
+        return confirm_handover_pin(conn, match_id, report_token, body.pin)

@@ -284,8 +284,9 @@ class RealGeminiClient:
                         delay *= 3
                         continue
                     raise
-        assert last_exc is not None
-        raise last_exc
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("No Gemini models configured.")
 
     def extract_attributes(
         self,
