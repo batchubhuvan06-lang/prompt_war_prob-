@@ -7,6 +7,7 @@ from fastapi import HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB
+MAX_IMAGE_PIXELS = 25_000_000  # Guard against decompression bombs
 MAX_DIMENSION_PX = 768
 THUMBNAIL_MAX_PX = 256
 ALLOWED_CONTENT_TYPES = {
@@ -15,6 +16,8 @@ ALLOWED_CONTENT_TYPES = {
     "image/webp": ("WEBP", ".webp"),
 }
 ALLOWED_PIL_FORMATS = {"JPEG", "PNG", "WEBP"}
+
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
 async def validate_and_sanitize_image(
@@ -66,6 +69,10 @@ async def validate_and_sanitize_image(
             sanitized_bytes = out_buf.getvalue()
     except HTTPException:
         raise
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(
+            status_code=400, detail="Image resolution exceeds safe processing limits."
+        ) from exc
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise HTTPException(
             status_code=400, detail="Uploaded file is not a valid image."
@@ -102,5 +109,5 @@ def make_thumbnail_bytes(
             buf = BytesIO()
             thumb.save(buf, format="JPEG", quality=75)
             return buf.getvalue(), "image/jpeg"
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError):
         return None

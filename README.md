@@ -10,8 +10,8 @@ An AI-powered Lost & Found web application that helps reunite people with their 
 - **Two-Stage Matching:**
   1. **Fast Prefilter:** Narrows candidates by opposite report type (`lost` vs. `found`), matching category, time window (`-2 hours` to `+7 days`), and geographic distance (`<= 5 km` via Haversine).
   2. **AI Scoring (with Fallback):** Uses Gemini to score the top 5 candidates (`0–100`, caching matches `>= 60`) and explain why they match. Automatically falls back to deterministic text matching (`difflib` + token overlap) if `GEMINI_API_KEY` is not set.
-- **Ownership Verification:** Generates 3 private ownership questions based on hidden finder details and item attributes—without exposing answers. Evaluates responses server-side (`confidence >= 0.7` passes) and locks after 3 failed attempts.
-- **Secure Handover & Notifications:** Issues a 6-digit handover PIN upon verification, notifies both parties in-app, and marks both reports as `recovered` once the finder confirms the return.
+- **Ownership Verification:** Generates 1–3 private ownership questions grounded in hidden finder details—without exposing answers. Evaluates responses server-side (primary private-detail question plus `>= 70%` accuracy required) and locks after 3 failed attempts.
+- **Secure Handover & Notifications:** Issues a 6-digit handover PIN upon verification, notifies both parties in-app, and marks both reports as `returned` once the finder confirms the PIN.
 
 ---
 
@@ -26,10 +26,10 @@ flowchart LR
     E --> F["Recovery Handover<br/>6-digit PIN + mark returned"]
 ```
 
-1. **Intake (`POST /api/reports`):** Validates fields, processes the uploaded image, and extracts structured attributes.
-2. **Matching:** Runs automatically on report creation, pairing opposite `lost`/`found` items within 5 km and the valid time window.
-3. **Verification (`GET /api/matches/{id}/questions`, `POST /api/matches/{id}/verify`):** Challenges the claimant with 3 questions derived from the finder's `private_detail`.
-4. **Recovery (`POST /api/matches/{id}/recover`):** Reveals handover instructions and contact details after verification, then marks the item as recovered.
+1. **Intake (`POST /api/reports`, `POST /api/analyze-image`):** Validates fields, strips EXIF/resizes uploaded images, and extracts structured attributes.
+2. **Matching (`GET /api/matches`):** Runs automatically on report creation, pairing opposite `lost`/`found` items within 5 km and the valid time window.
+3. **Verification (`GET /api/matches/{match_id}/questions`, `POST /api/matches/{match_id}/verify`):** Challenges the claimant with 1–3 questions derived from the finder's `private_detail`.
+4. **Recovery (`POST /api/matches/{match_id}/handover`):** Finder confirms the owner's 6-digit PIN to reveal contact details and mark both reports `returned`.
 
 ---
 
@@ -96,9 +96,9 @@ On startup, the app seeds **30 sample listings** (15 lost, 15 found) across 6 In
 
 1. Start the server and visit `http://localhost:8080`.
 2. Go to `#/browse` to explore public listings (note that `documents_ids` redacts photos and personal details).
-3. In `#/my-report`, enter Report ID `1` and token `demo-lost-wallet` to view the agent timeline and match score breakdown.
-4. Click **Verify ownership**, answer the private-detail questions, and copy the **6-digit handover PIN**.
-5. Switch to `#/finder`, enter the Match ID, the 6-digit PIN, and token `demo-found-wallet` to confirm the handover (`returned`).
+3. In `#/my-reports`, add Report ID `1` with token `demo-lost-wallet` to view the agent timeline and match score breakdown.
+4. Click **Verify it's yours**, answer the private-detail questions, and copy the **6-digit handover PIN**.
+5. In `#/my-reports`, add the matching found Report ID with token `demo-found-wallet` and enter the 6-digit PIN to confirm handover (`returned`).
 
 ---
 
@@ -132,8 +132,8 @@ gcloud run deploy lost-and-found-detective \
 │   ├── config.py        # Environment settings
 │   ├── db.py            # SQLite setup & demo seed data
 │   ├── models.py        # Pydantic schemas
-│   ├── routes/          # API endpoints (reports, matches, notifications)
-│   └── services/        # Intake, matching, verification, and Gemini logic
+│   ├── routes/          # API endpoints (reports, matches, notifications, analyze, browse)
+│   └── services/        # Intake, matching, verification, state machine, rate limit, and Gemini logic
 ├── static/              # Frontend SPA (index.html, app.js, style.css)
 ├── scripts/             # Utility scripts (e.g., smoke_gemini.py)
 ├── tests/               # Pytest suite
@@ -146,6 +146,6 @@ gcloud run deploy lost-and-found-detective \
 
 ## Known Limitations
 
-- **No user authentication:** Users identify with a display name and contact string; anyone who knows a display name can filter notifications or matches for that name.
+- **No user accounts:** Reports are authenticated per report via a one-time secret `X-Report-Token` rather than user accounts; anyone on the public `/api/matches` feed can view non-PII summaries and display names.
 - **Ephemeral Cloud Run storage:** SQLite and uploaded images are stored in `/tmp`, which resets across container restarts and is not shared across multiple instances.
 - **In-memory rate limiting:** Rate-limit buckets are stored per process and reset on server restart.

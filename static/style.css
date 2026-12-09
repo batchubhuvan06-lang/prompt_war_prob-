@@ -106,7 +106,14 @@ body {
   outline-offset: 2px;
 }
 
-* {
+a,
+button,
+input,
+select,
+textarea,
+.card,
+.chip-btn,
+.cat-tile {
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
@@ -258,6 +265,12 @@ body {
 .popover-header h2 {
   margin: 0;
   font-size: 1.05rem;
+}
+
+.popover-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
 }
 
 .btn-link {
@@ -604,6 +617,11 @@ textarea {
   cursor: pointer;
 }
 
+.btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .btn-lg {
   padding: 0.8rem 1.4rem;
 }
@@ -756,7 +774,7 @@ textarea {
   padding: 0;
   margin: 0.75rem 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.4rem;
 }
 
@@ -857,9 +875,16 @@ textarea {
 .footer-links a {
   color: var(--accent);
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 @media (min-width: 640px) {
+  .progress-stepper {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
   .gallery-grid,
   .grid-2,
   .form-grid,

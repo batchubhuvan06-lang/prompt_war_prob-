@@ -1,6 +1,8 @@
 """Routes for viewing matches, verifying ownership, and 6-digit PIN handover."""
 
-from fastapi import APIRouter, Depends, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.config import Settings
 from app.db import get_conn, list_matches
@@ -25,7 +27,8 @@ router = APIRouter(prefix="/api/matches", tags=["matches"])
 
 @router.get("", response_model=list[MatchPublic])
 def get_matches(
-    request: Request, reporter_name: str | None = None
+    request: Request,
+    reporter_name: Annotated[str | None, Query(max_length=80)] = None,
 ) -> list[MatchPublic]:
     """List potential and verified matches with component score breakdown."""
     settings: Settings = request.app.state.settings

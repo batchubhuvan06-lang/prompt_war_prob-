@@ -59,7 +59,10 @@
           >
             <div class="popover-header">
               <h2>Notifications</h2>
-              <button type="button" id="refresh-notifs-btn" class="btn-link">Refresh</button>
+              <div class="popover-actions">
+                <button type="button" id="refresh-notifs-btn" class="btn-link">Refresh</button>
+                <button type="button" id="close-notifs-btn" class="btn-link" aria-label="Close notifications">Close</button>
+              </div>
             </div>
             <div id="notifications-list" class="notifications-list"></div>
           </section>
@@ -232,7 +235,7 @@
         <div class="wizard-top">
           <h1 id="report-h1" tabindex="-1">Report an Item</h1>
           <div class="wizard-tools">
-            <span id="draft-saved-note" class="draft-note" hidden>Draft saved</span>
+            <span id="draft-saved-note" class="draft-note" role="status" aria-live="polite" hidden>Draft saved</span>
             <button type="button" id="fill-example-btn" class="btn btn-secondary btn-sm">Fill example</button>
             <button type="button" id="clear-draft-btn" class="btn btn-secondary btn-sm">Clear draft</button>
           </div>
@@ -250,7 +253,7 @@
         <form id="report-wizard-form" novalidate>
           <!-- Step 1 -->
           <div id="wiz-panel-1" class="wiz-panel">
-            <h2>Did you lose or find this item?</h2>
+            <h2 tabindex="-1">Did you lose or find this item?</h2>
             <div class="kind-choice-grid">
               <button type="button" id="wiz-choose-lost" class="choice-card active" aria-pressed="true">
                 <span class="choice-emoji" aria-hidden="true">&#128533;</span>
@@ -270,11 +273,11 @@
 
           <!-- Step 2 -->
           <div id="wiz-panel-2" class="wiz-panel" hidden>
-            <h2>What is the item?</h2>
+            <h2 tabindex="-1">What is the item?</h2>
             <div class="field">
               <label for="wiz-photo">Optional photo (helps AI fill details)</label>
-              <input id="wiz-photo" type="file" accept="image/*">
-              <p id="wiz-ai-note" class="ai-note" hidden></p>
+              <input id="wiz-photo" type="file" accept="image/jpeg,image/png,image/webp">
+              <p id="wiz-ai-note" class="ai-note" role="status" aria-live="polite" hidden></p>
             </div>
 
             <div class="field">
@@ -286,8 +289,8 @@
 
             <div class="field">
               <label for="wiz-description">Describe the item in your own words</label>
-              <textarea id="wiz-description" rows="3" maxlength="1000" required placeholder="Colour, brand, size, or anything easy to spot..."></textarea>
-              <span id="wiz-desc-error" class="field-error" aria-live="polite"></span>
+              <textarea id="wiz-description" rows="3" maxlength="1000" required aria-describedby="wiz-desc-error" placeholder="Colour, brand, size, or anything easy to spot..."></textarea>
+              <span id="wiz-desc-error" class="field-error" role="alert" aria-live="polite"></span>
             </div>
 
             <div class="wiz-nav">
@@ -298,12 +301,12 @@
 
           <!-- Step 3 -->
           <div id="wiz-panel-3" class="wiz-panel" hidden>
-            <h2>Where and when did it happen?</h2>
+            <h2 tabindex="-1">Where and when did it happen?</h2>
             <div class="form-grid">
               <div class="field">
                 <label for="wiz-place">Place or landmark</label>
-                <input id="wiz-place" type="text" maxlength="160" required placeholder="e.g. Indiranagar Metro, City Park">
-                <span id="wiz-place-error" class="field-error" aria-live="polite"></span>
+                <input id="wiz-place" type="text" maxlength="160" required aria-describedby="wiz-place-error" placeholder="e.g. Indiranagar Metro, City Park">
+                <span id="wiz-place-error" class="field-error" role="alert" aria-live="polite"></span>
               </div>
               <div class="field">
                 <label for="wiz-city">City (optional)</label>
@@ -311,15 +314,15 @@
               </div>
               <div class="field">
                 <label for="wiz-occurred">Date and time</label>
-                <input id="wiz-occurred" type="datetime-local" required>
-                <span id="wiz-time-error" class="field-error" aria-live="polite"></span>
+                <input id="wiz-occurred" type="datetime-local" required aria-describedby="wiz-time-error">
+                <span id="wiz-time-error" class="field-error" role="alert" aria-live="polite"></span>
               </div>
               <div class="field">
                 <span class="label-text">GPS coordinates (optional)</span>
                 <button type="button" id="wiz-gps-btn" class="btn btn-secondary">
                   <span aria-hidden="true">&#128205;</span> Use my location
                 </button>
-                <span id="wiz-gps-status" class="muted small-text"></span>
+                <span id="wiz-gps-status" class="muted small-text" role="status" aria-live="polite"></span>
               </div>
             </div>
 
@@ -331,17 +334,17 @@
 
           <!-- Step 4 -->
           <div id="wiz-panel-4" class="wiz-panel" hidden>
-            <h2>Your contact details &amp; review</h2>
+            <h2 tabindex="-1">Your contact details &amp; review</h2>
             <div class="form-grid">
               <div class="field">
                 <label for="wiz-name">Your name</label>
-                <input id="wiz-name" type="text" maxlength="80" required placeholder="e.g. Aarav">
-                <span id="wiz-name-error" class="field-error" aria-live="polite"></span>
+                <input id="wiz-name" type="text" maxlength="80" required aria-describedby="wiz-name-error" placeholder="e.g. Aarav">
+                <span id="wiz-name-error" class="field-error" role="alert" aria-live="polite"></span>
               </div>
               <div class="field">
                 <label for="wiz-contact">Email or phone number</label>
-                <input id="wiz-contact" type="text" maxlength="120" required placeholder="Shared only after handover is confirmed">
-                <span id="wiz-contact-error" class="field-error" aria-live="polite"></span>
+                <input id="wiz-contact" type="text" maxlength="120" required aria-describedby="wiz-contact-error" placeholder="Shared only after handover is confirmed">
+                <span id="wiz-contact-error" class="field-error" role="alert" aria-live="polite"></span>
               </div>
             </div>
 
@@ -361,7 +364,7 @@
         </form>
 
         <div id="wiz-success-box" class="success-panel" hidden>
-          <h2><span aria-hidden="true">&#9989;</span> Report submitted!</h2>
+          <h2 tabindex="-1"><span aria-hidden="true">&#9989;</span> Report submitted!</h2>
           <p id="wiz-success-number" class="lead-text"></p>
           <div class="token-box">
             <strong>Your secret key</strong>
@@ -443,10 +446,10 @@
           </div>
         </form>
 
-        <div id="verify-result-banner" class="outcome-box" hidden aria-live="polite"></div>
+        <div id="verify-result-banner" class="outcome-box" hidden role="status" aria-live="polite" tabindex="-1"></div>
 
         <div id="verify-pin-card" class="token-box" hidden>
-          <h2><span aria-hidden="true">&#128273;</span> Handover PIN</h2>
+          <h2 tabindex="-1"><span aria-hidden="true">&#128273;</span> Handover PIN</h2>
           <p>Give this 6-digit code to the finder when you meet in a safe public place.</p>
           <div class="token-row">
             <code id="verify-pin-value" class="token-code pin-large"></code>

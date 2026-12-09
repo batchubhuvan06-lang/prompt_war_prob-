@@ -6,6 +6,7 @@ from difflib import SequenceMatcher
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Iterator
 
@@ -143,6 +144,9 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+_SAFE_SEED_SVG_RE = re.compile(r"^[a-z0-9_]+\.svg$")
+
+
 def _resolve_image_url(image_filename: str | None, category: str) -> str | None:
     if not image_filename:
         return None
@@ -150,6 +154,8 @@ def _resolve_image_url(image_filename: str | None, category: str) -> str | None:
         return None
     if image_filename.startswith("seed:"):
         svg_name = image_filename.split(":", 1)[1]
+        if not _SAFE_SEED_SVG_RE.match(svg_name):
+            return None
         return f"/static/seed/{svg_name}"
     return f"/api/reports/images/{image_filename}"
 
@@ -622,6 +628,19 @@ def insert_notification(
     )
 
 
+def _row_to_notification_public(row: sqlite3.Row) -> NotificationPublic:
+    return NotificationPublic(
+        id=row["id"],
+        report_id=row["report_id"],
+        recipient_name=row["recipient_name"],
+        match_id=row["match_id"],
+        event_type=row["event_type"],
+        message=row["message"],
+        is_read=bool(row["is_read"]),
+        created_at=row["created_at"],
+    )
+
+
 def list_notifications_for_report(
     conn: sqlite3.Connection, report_id: int, limit: int = 50
 ) -> list[NotificationPublic]:
@@ -634,19 +653,7 @@ def list_notifications_for_report(
         """,
         (report_id, limit),
     ).fetchall()
-    return [
-        NotificationPublic(
-            id=r["id"],
-            report_id=r["report_id"],
-            recipient_name=r["recipient_name"],
-            match_id=r["match_id"],
-            event_type=r["event_type"],
-            message=r["message"],
-            is_read=bool(r["is_read"]),
-            created_at=r["created_at"],
-        )
-        for r in rows
-    ]
+    return [_row_to_notification_public(r) for r in rows]
 
 
 def mark_notification_read_for_report(
@@ -813,14 +820,19 @@ def get_browse_detail(
 
 
 def get_stats(conn: sqlite3.Connection) -> StatsResponse:
-    """Return aggregate counts of reports, matches, and returned items."""
-    rep_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM reports").fetchone()["cnt"]
-    mat_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM matches").fetchone()["cnt"]
-    rec_cnt = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM matches WHERE status = 'returned'"
-    ).fetchone()["cnt"]
+    """Return aggregate counts of reports, matches, and returned items in one query."""
+    row = conn.execute(
+        """
+        SELECT
+            (SELECT COUNT(*) FROM reports) AS reports_count,
+            (SELECT COUNT(*) FROM matches) AS matches_count,
+            (SELECT COUNT(*) FROM matches WHERE status = 'returned') AS recovered_count
+        """
+    ).fetchone()
+    if row is None:
+        return StatsResponse(reports_count=0, matches_count=0, recovered_count=0)
     return StatsResponse(
-        reports_count=int(rep_cnt),
-        matches_count=int(mat_cnt),
-        recovered_count=int(rec_cnt),
+        reports_count=int(row["reports_count"]),
+        matches_count=int(row["matches_count"]),
+        recovered_count=int(row["recovered_count"]),
     )

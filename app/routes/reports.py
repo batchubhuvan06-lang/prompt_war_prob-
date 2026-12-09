@@ -204,7 +204,8 @@ def get_report_image(request: Request, filename: str) -> FileResponse:
     if not _SAFE_IMAGE_RE.match(filename):
         raise HTTPException(status_code=400, detail="Invalid image filename.")
     settings: Settings = request.app.state.settings
-    file_path = Path(settings.upload_dir) / filename
-    if not file_path.is_file():
+    upload_root = Path(settings.upload_dir).resolve()
+    file_path = (upload_root / filename).resolve()
+    if not file_path.is_relative_to(upload_root) or not file_path.is_file():
         raise HTTPException(status_code=404, detail="Image not found.")
     return FileResponse(file_path)

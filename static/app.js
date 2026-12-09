@@ -76,6 +76,43 @@
     return el;
   }
 
+  function createCategoryChip(category, isActive, onClick) {
+    const btn = createEl("button", `chip-btn${isActive ? " active" : ""}`);
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    const em = createEl("span", "", category.emoji);
+    em.setAttribute("aria-hidden", "true");
+    btn.appendChild(em);
+    btn.appendChild(createEl("span", "", category.label));
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  function setFieldError(inputId, errorId, message) {
+    const input = document.getElementById(inputId);
+    const errEl = document.getElementById(errorId);
+    if (errEl) errEl.textContent = message || "";
+    if (input) {
+      if (message) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+    return Boolean(message);
+  }
+
+  function copyWithFeedback(buttonEl, text, label) {
+    if (!text) return;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = buttonEl.textContent;
+        buttonEl.textContent = "Copied!";
+        setStatus(`${label} copied to clipboard.`, "info");
+        setTimeout(() => { buttonEl.textContent = orig; }, 2000);
+      }).catch(() => {
+        setStatus("Could not copy automatically. Please select and copy manually.", "warning");
+      });
+    }
+  }
+
   function setStatus(message, type) {
     if (!message) {
       statusBanner.hidden = true;
@@ -251,16 +288,11 @@
     gridWrap.textContent = "";
 
     categories.forEach((c) => {
-      const chip = createEl("button", "chip-btn");
-      chip.type = "button";
-      const em = createEl("span", "", c.emoji);
-      em.setAttribute("aria-hidden", "true");
-      chip.appendChild(em);
-      chip.appendChild(createEl("span", "", c.label));
-      chip.addEventListener("click", () => {
-        window.location.hash = `#/browse?category=${c.id}`;
-      });
-      chipsWrap.appendChild(chip);
+      chipsWrap.appendChild(
+        createCategoryChip(c, false, () => {
+          window.location.hash = `#/browse?category=${c.id}`;
+        })
+      );
 
       const tile = createEl("a", "cat-tile");
       tile.href = `#/browse?category=${c.id}`;
@@ -328,6 +360,7 @@
     chipsWrap.textContent = "";
     const allChip = createEl("button", `chip-btn${browseState.category === "" ? " active" : ""}`, "All");
     allChip.type = "button";
+    allChip.setAttribute("aria-pressed", browseState.category === "" ? "true" : "false");
     allChip.addEventListener("click", () => {
       browseState.category = "";
       browseState.page = 1;
@@ -337,19 +370,14 @@
     chipsWrap.appendChild(allChip);
 
     categories.forEach((c) => {
-      const btn = createEl("button", `chip-btn${browseState.category === c.id ? " active" : ""}`);
-      btn.type = "button";
-      const em = createEl("span", "", c.emoji);
-      em.setAttribute("aria-hidden", "true");
-      btn.appendChild(em);
-      btn.appendChild(createEl("span", "", c.label));
-      btn.addEventListener("click", () => {
-        browseState.category = c.id;
-        browseState.page = 1;
-        syncBrowseInputs();
-        loadBrowse(false);
-      });
-      chipsWrap.appendChild(btn);
+      chipsWrap.appendChild(
+        createCategoryChip(c, browseState.category === c.id, () => {
+          browseState.category = c.id;
+          browseState.page = 1;
+          syncBrowseInputs();
+          loadBrowse(false);
+        })
+      );
     });
   }
 
@@ -460,7 +488,7 @@
   let wizLat = null;
   let wizLng = null;
 
-  function setWizStep(step) {
+  function setWizStep(step, focusHeading) {
     wizardStep = step;
     wizPanels.forEach((p, idx) => { p.hidden = idx + 1 !== step; });
     wizSteps.forEach((s, idx) => {
@@ -480,6 +508,11 @@
         )
       );
     }
+    if (focusHeading) {
+      const activePanel = wizPanels[step - 1];
+      const heading = activePanel && activePanel.querySelector("h2");
+      if (heading) heading.focus();
+    }
   }
 
   function setWizKind(kind) {
@@ -497,8 +530,10 @@
     const hiddenCat = document.getElementById("wiz-category");
     wrap.textContent = "";
     categories.forEach((c) => {
-      const btn = createEl("button", `cat-tile${hiddenCat.value === c.id ? " active" : ""}`);
+      const isSelected = hiddenCat.value === c.id;
+      const btn = createEl("button", `cat-tile${isSelected ? " active" : ""}`);
       btn.type = "button";
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
       const em = createEl("span", "cat-emoji", c.emoji);
       em.setAttribute("aria-hidden", "true");
       btn.appendChild(em);
@@ -568,20 +603,36 @@
 
   document.getElementById("wiz-choose-lost").addEventListener("click", () => { setWizKind("lost"); saveDraft(); });
   document.getElementById("wiz-choose-found").addEventListener("click", () => { setWizKind("found"); saveDraft(); });
-  document.getElementById("wiz-next-1").addEventListener("click", () => setWizStep(2));
-  document.getElementById("wiz-back-2").addEventListener("click", () => setWizStep(1));
+  document.getElementById("wiz-next-1").addEventListener("click", () => setWizStep(2, true));
+  document.getElementById("wiz-back-2").addEventListener("click", () => setWizStep(1, true));
   document.getElementById("wiz-next-2").addEventListener("click", () => {
     const desc = document.getElementById("wiz-description").value.trim();
-    document.getElementById("wiz-desc-error").textContent = desc.length < 5 ? "Please write at least 5 characters." : "";
-    if (desc.length >= 5) setWizStep(3);
+    const invalid = setFieldError(
+      "wiz-description",
+      "wiz-desc-error",
+      desc.length < 5 ? "Please write at least 5 characters." : ""
+    );
+    if (invalid) {
+      document.getElementById("wiz-description").focus();
+      return;
+    }
+    setWizStep(3, true);
   });
-  document.getElementById("wiz-back-3").addEventListener("click", () => setWizStep(2));
+  document.getElementById("wiz-back-3").addEventListener("click", () => setWizStep(2, true));
   document.getElementById("wiz-next-3").addEventListener("click", () => {
     const place = document.getElementById("wiz-place").value.trim();
-    document.getElementById("wiz-place-error").textContent = place.length < 2 ? "Please enter a place or landmark." : "";
-    if (place.length >= 2) setWizStep(4);
+    const invalid = setFieldError(
+      "wiz-place",
+      "wiz-place-error",
+      place.length < 2 ? "Please enter a place or landmark." : ""
+    );
+    if (invalid) {
+      document.getElementById("wiz-place").focus();
+      return;
+    }
+    setWizStep(4, true);
   });
-  document.getElementById("wiz-back-4").addEventListener("click", () => setWizStep(3));
+  document.getElementById("wiz-back-4").addEventListener("click", () => setWizStep(3, true));
 
   ["wiz-description", "wiz-place", "wiz-city", "wiz-name", "wiz-contact", "wiz-private"].forEach((id) => {
     document.getElementById(id).addEventListener("input", saveDraft);
@@ -663,8 +714,14 @@
     e.preventDefault();
     const name = document.getElementById("wiz-name").value.trim();
     const contact = document.getElementById("wiz-contact").value.trim();
-    if (!name) { document.getElementById("wiz-name-error").textContent = "Please enter your name."; return; }
-    if (contact.length < 3) { document.getElementById("wiz-contact-error").textContent = "Please enter a valid email or phone."; return; }
+    const badName = setFieldError("wiz-name", "wiz-name-error", !name ? "Please enter your name." : "");
+    const badContact = setFieldError(
+      "wiz-contact",
+      "wiz-contact-error",
+      contact.length < 3 ? "Please enter a valid email or phone." : ""
+    );
+    if (badName) { document.getElementById("wiz-name").focus(); return; }
+    if (badContact) { document.getElementById("wiz-contact").focus(); return; }
 
     const fd = new FormData();
     fd.set("kind", wizKind);
@@ -707,6 +764,8 @@
       document.getElementById("wiz-success-number").textContent = `Report #${res.report.id} (${res.matches_found} potential match(es) found)`;
       document.getElementById("wiz-secret-key").textContent = res.report_token;
       selectedDeviceReportId = res.report.id;
+      const successHeading = document.querySelector("#wiz-success-box h2");
+      if (successHeading) successHeading.focus();
       refreshBell();
     } catch (err) {
       setStatus(err.message, "error");
@@ -716,9 +775,9 @@
     }
   });
 
-  document.getElementById("wiz-copy-key-btn").addEventListener("click", () => {
+  document.getElementById("wiz-copy-key-btn").addEventListener("click", (e) => {
     const txt = document.getElementById("wiz-secret-key").textContent.trim();
-    if (navigator.clipboard && txt) navigator.clipboard.writeText(txt).catch(() => {});
+    copyWithFeedback(e.currentTarget, txt, "Secret key");
   });
 
   /* MY REPORTS */
@@ -848,6 +907,7 @@
           p.className = "score-progress";
           p.max = 100;
           p.value = val || 0;
+          p.setAttribute("aria-label", val === null ? `${lbl} score not available` : `${lbl} match score: ${val}%`);
           row.appendChild(p);
           bars.appendChild(row);
         });
@@ -963,14 +1023,20 @@
         if (res.handover_pin) {
           document.getElementById("verify-pin-value").textContent = res.handover_pin;
           document.getElementById("verify-pin-card").hidden = false;
+          const pinHeading = document.querySelector("#verify-pin-card h2");
+          if (pinHeading) pinHeading.focus();
+        } else {
+          outcome.focus();
         }
       } else if (res.locked) {
         outcome.className = "outcome-box locked";
         outcome.textContent = "Locked";
         document.getElementById("verify-form").hidden = true;
+        outcome.focus();
       } else {
         outcome.className = "outcome-box failed";
         outcome.textContent = `Not verified — Attempts left: ${res.attempts_remaining}`;
+        outcome.focus();
       }
       refreshBell();
     } catch (err) {
@@ -978,9 +1044,9 @@
     }
   });
 
-  document.getElementById("verify-copy-pin-btn").addEventListener("click", () => {
+  document.getElementById("verify-copy-pin-btn").addEventListener("click", (e) => {
     const pin = document.getElementById("verify-pin-value").textContent.trim();
-    if (navigator.clipboard && pin) navigator.clipboard.writeText(pin).catch(() => {});
+    copyWithFeedback(e.currentTarget, pin, "Handover PIN");
   });
 
   /* BELL */
@@ -1013,11 +1079,26 @@
       badge.hidden = true;
     }
   }
+  function closePopover(returnFocus) {
+    if (popover.hidden) return;
+    popover.hidden = true;
+    bellBtn.setAttribute("aria-expanded", "false");
+    if (returnFocus) bellBtn.focus();
+  }
   bellBtn.addEventListener("click", () => {
-    const open = !popover.hidden;
-    popover.hidden = open;
-    bellBtn.setAttribute("aria-expanded", open ? "false" : "true");
-    if (!open) refreshBell();
+    const willOpen = popover.hidden;
+    popover.hidden = !willOpen;
+    bellBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    if (willOpen) refreshBell();
+  });
+  document.getElementById("close-notifs-btn").addEventListener("click", () => closePopover(true));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !popover.hidden) closePopover(true);
+  });
+  document.addEventListener("click", (e) => {
+    if (!popover.hidden && !popover.contains(e.target) && !bellBtn.contains(e.target)) {
+      closePopover(false);
+    }
   });
   document.getElementById("refresh-notifs-btn").addEventListener("click", refreshBell);
 

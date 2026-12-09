@@ -441,6 +441,19 @@ class ResilientGeminiClient:
         self._primary = primary
         self._fallback = FallbackGeminiClient()
 
+    def _call_with_fallback(
+        self, op_name: str, primary_fn: Any, fallback_fn: Any
+    ) -> tuple[Any, bool]:
+        """Run primary_fn(client) if configured, falling back to fallback_fn() on failure."""
+        primary = self._primary
+        if primary is None:
+            return fallback_fn(), True
+        try:
+            return primary_fn(primary), False
+        except Exception as exc:
+            logger.warning("Gemini %s failed, using fallback: %s", op_name, exc)
+            return fallback_fn(), True
+
     def extract_attributes(
         self,
         description: str,
@@ -448,19 +461,16 @@ class ResilientGeminiClient:
         image_bytes: bytes | None = None,
         image_mime: str | None = None,
     ) -> ExtractedAttributes:
-        if self._primary is None:
-            return self._fallback.extract_attributes(
+        result, _ = self._call_with_fallback(
+            "extract_attributes",
+            lambda p: p.extract_attributes(
                 description, location_label, image_bytes, image_mime
-            )
-        try:
-            return self._primary.extract_attributes(
+            ),
+            lambda: self._fallback.extract_attributes(
                 description, location_label, image_bytes, image_mime
-            )
-        except Exception as exc:
-            logger.warning("Gemini extract_attributes failed, using fallback: %s", exc)
-            return self._fallback.extract_attributes(
-                description, location_label, image_bytes, image_mime
-            )
+            ),
+        )
+        return result
 
     def score_candidates(
         self, target: dict[str, Any], candidates: list[dict[str, Any]]
@@ -471,24 +481,22 @@ class ResilientGeminiClient:
     def score_candidates_with_method(
         self, target: dict[str, Any], candidates: list[dict[str, Any]]
     ) -> tuple[list[MatchCandidateScore], str]:
-        if self._primary is None:
-            return self._fallback.score_candidates(target, candidates), "fallback"
-        try:
-            return self._primary.score_candidates(target, candidates), "ai"
-        except Exception as exc:
-            logger.warning("Gemini score_candidates failed, using fallback: %s", exc)
-            return self._fallback.score_candidates(target, candidates), "fallback"
+        scores, used_fallback = self._call_with_fallback(
+            "score_candidates",
+            lambda p: p.score_candidates(target, candidates),
+            lambda: self._fallback.score_candidates(target, candidates),
+        )
+        return scores, ("fallback" if used_fallback else "ai")
 
     def generate_questions(
         self, found_item: dict[str, Any]
     ) -> list[VerificationQuestionItem]:
-        if self._primary is None:
-            return self._fallback.generate_questions(found_item)
-        try:
-            return self._primary.generate_questions(found_item)
-        except Exception as exc:
-            logger.warning("Gemini generate_questions failed, using fallback: %s", exc)
-            return self._fallback.generate_questions(found_item)
+        result, _ = self._call_with_fallback(
+            "generate_questions",
+            lambda p: p.generate_questions(found_item),
+            lambda: self._fallback.generate_questions(found_item),
+        )
+        return result
 
     def grade_answers(
         self,

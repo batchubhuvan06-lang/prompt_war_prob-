@@ -37,6 +37,26 @@ class Settings:
     report_expiry_days: int
     seed_demo_data: bool
 
+    def __post_init__(self) -> None:
+        if self.rate_limit_max_requests < 1:
+            raise ValueError("rate_limit_max_requests must be >= 1.")
+        if self.rate_limit_window_seconds < 1:
+            raise ValueError("rate_limit_window_seconds must be >= 1.")
+        if self.gemini_timeout_seconds <= 0:
+            raise ValueError("gemini_timeout_seconds must be > 0.")
+        if self.match_distance_km <= 0:
+            raise ValueError("match_distance_km must be > 0.")
+        if not (0 <= self.match_score_threshold <= 100):
+            raise ValueError("match_score_threshold must be between 0 and 100.")
+        if not (0 <= self.match_high_threshold <= 100):
+            raise ValueError("match_high_threshold must be between 0 and 100.")
+        if not (0.0 < self.verification_pass_threshold <= 1.0):
+            raise ValueError("verification_pass_threshold must be in (0.0, 1.0].")
+        if self.max_verification_attempts < 1:
+            raise ValueError("max_verification_attempts must be >= 1.")
+        if self.report_expiry_days < 1:
+            raise ValueError("report_expiry_days must be >= 1.")
+
 
 def get_settings() -> Settings:
     """Read settings from environment variables with safe defaults."""
