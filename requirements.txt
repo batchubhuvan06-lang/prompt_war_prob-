@@ -1,0 +1,8 @@
+fastapi==0.140.12
+uvicorn[standard]==0.51.0
+pydantic==2.13.4
+pillow==12.1.1
+google-genai==3.8.0
+python-multipart==0.0.34
+httpx==0.28.1
+pytest==9.2.0

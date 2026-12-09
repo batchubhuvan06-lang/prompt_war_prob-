@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lost &amp; Found Detective</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <a href="#/home" class="brand-link">
+          <span aria-hidden="true">&#128269;</span>
+          <span>Lost &amp; Found Detective</span>
+        </a>
+      </div>
+
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="#/home" class="nav-link" data-route="home" aria-current="page">Home</a>
+        <a href="#/browse" class="nav-link" data-route="browse">Browse</a>
+        <a href="#/report" class="nav-link" data-route="report">Report</a>
+        <a href="#/my-reports" class="nav-link" data-route="my-reports">My Reports</a>
+        <a href="#/help" class="nav-link" data-route="help">Help</a>
+      </nav>
+
+      <div class="header-controls">
+        <div class="text-size-group" role="group" aria-label="Text size">
+          <button type="button" id="font-dec-btn" class="ctrl-btn" aria-label="Smaller text">A-</button>
+          <button type="button" id="font-reset-btn" class="ctrl-btn" aria-label="Normal text">A</button>
+          <button type="button" id="font-inc-btn" class="ctrl-btn" aria-label="Larger text">A+</button>
+        </div>
+
+        <button type="button" id="theme-toggle-btn" class="ctrl-btn" aria-label="Change colour theme">
+          <span aria-hidden="true" id="theme-icon">&#127763;</span>
+          <span id="theme-label">Auto</span>
+        </button>
+
+        <div class="bell-wrapper">
+          <button
+            type="button"
+            id="bell-btn"
+            class="ctrl-btn bell-btn"
+            aria-expanded="false"
+            aria-controls="notifications-popover"
+            aria-label="Notifications"
+          >
+            <span aria-hidden="true">&#128276;</span>
+            <span id="unread-badge" class="unread-badge" hidden>0</span>
+          </button>
+
+          <section
+            id="notifications-popover"
+            class="notifications-popover"
+            aria-label="Notifications"
+            hidden
+          >
+            <div class="popover-header">
+              <h2>Notifications</h2>
+              <button type="button" id="refresh-notifs-btn" class="btn-link">Refresh</button>
+            </div>
+            <div id="notifications-list" class="notifications-list"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-wrap" tabindex="-1">
+    <div id="status-banner" class="status-banner" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+    <!-- HOME VIEW -->
+    <section id="view-home" class="view-section" hidden>
+      <div class="card hero-card">
+        <h1 id="home-h1" tabindex="-1">Lost something? Found something? Let's reunite it.</h1>
+        <p class="hero-sub">
+          Search found items across cities or report an item in 4 easy steps. Private details stay hidden until ownership is verified.
+        </p>
+
+        <form id="home-search-form" class="hero-search-form">
+          <label for="home-search-input" class="sr-only">Search lost or found items</label>
+          <input id="home-search-input" type="search" maxlength="100" placeholder="Search e.g. black wallet, Sony headphones, keys...">
+          <button type="submit" class="btn btn-primary">Search</button>
+        </form>
+
+        <div id="home-category-chips" class="chips-row" aria-label="Quick category search"></div>
+
+        <div class="hero-actions">
+          <button type="button" id="home-lost-btn" class="btn btn-primary btn-lg">
+            <span aria-hidden="true">&#128533;</span> I lost something
+          </button>
+          <button type="button" id="home-found-btn" class="btn btn-secondary btn-lg">
+            <span aria-hidden="true">&#128588;</span> I found something
+          </button>
+        </div>
+      </div>
+
+      <section class="section-block" aria-labelledby="cat-grid-heading">
+        <h2 id="cat-grid-heading">Browse by category</h2>
+        <div id="home-category-grid" class="cat-grid"></div>
+      </section>
+
+      <section class="section-block" aria-labelledby="recent-found-heading">
+        <div class="section-header">
+          <h2 id="recent-found-heading">Recently found</h2>
+          <a href="#/browse?kind=found" class="see-all-link">See all found items</a>
+        </div>
+        <div id="home-found-gallery" class="gallery-grid"></div>
+      </section>
+
+      <section class="section-block" aria-labelledby="recent-lost-heading">
+        <div class="section-header">
+          <h2 id="recent-lost-heading">Recently lost</h2>
+          <a href="#/browse?kind=lost" class="see-all-link">See all lost items</a>
+        </div>
+        <div id="home-lost-gallery" class="gallery-grid"></div>
+      </section>
+
+      <section class="section-block" aria-labelledby="how-heading">
+        <h2 id="how-heading">How it works</h2>
+        <div class="grid-3">
+          <article class="card">
+            <h3><span aria-hidden="true">&#128247;</span> 1. Report</h3>
+            <p class="muted">Share what happened and optionally upload a photo. AI helps fill the details.</p>
+          </article>
+          <article class="card">
+            <h3><span aria-hidden="true">&#129302;</span> 2. Smart match</h3>
+            <p class="muted">We compare descriptions, photos, time, and place to spot likely matches.</p>
+          </article>
+          <article class="card">
+            <h3><span aria-hidden="true">&#128273;</span> 3. Safe handover</h3>
+            <p class="muted">The owner answers private questions to unlock a 6-digit handover code.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section-block" aria-labelledby="stats-heading">
+        <h2 id="stats-heading">Live stats</h2>
+        <div class="grid-3">
+          <div class="card stat-card">
+            <span id="stat-reports" class="stat-value">0</span>
+            <span class="stat-label">Reports filed</span>
+          </div>
+          <div class="card stat-card">
+            <span id="stat-matches" class="stat-value">0</span>
+            <span class="stat-label">Matches found</span>
+          </div>
+          <div class="card stat-card">
+            <span id="stat-recovered" class="stat-value">0</span>
+            <span class="stat-label">Items returned</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-block" aria-labelledby="safety-heading">
+        <h2 id="safety-heading">Stay safe</h2>
+        <div class="grid-3">
+          <div class="card">
+            <p><strong aria-hidden="true">&#127978;</strong> <strong>Meet in public:</strong> Always meet in a busy, well-lit public place during the day.</p>
+          </div>
+          <div class="card">
+            <p><strong aria-hidden="true">&#128274;</strong> <strong>Protect secrets:</strong> Never share your hidden detail or secret key publicly.</p>
+          </div>
+          <div class="card">
+            <p><strong aria-hidden="true">&#128176;</strong> <strong>Never pay anyone:</strong> This service is free. Never send money to claim an item.</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="trust-strip card" role="note">
+        <span><span aria-hidden="true">&#128737;</span> Private details are never shown</span>
+        <span><span aria-hidden="true">&#10024;</span> AI suggests, you confirm</span>
+        <span><span aria-hidden="true">&#128154;</span> 100% free to use</span>
+      </div>
+    </section>
+
+    <!-- BROWSE VIEW -->
+    <section id="view-browse" class="view-section" hidden>
+      <h1 id="browse-h1" tabindex="-1">Browse Lost &amp; Found Items</h1>
+
+      <div class="card">
+        <div class="segmented" role="group" aria-label="Filter by lost or found">
+          <button type="button" id="browse-kind-found" class="seg-btn active" aria-pressed="true">Found items</button>
+          <button type="button" id="browse-kind-lost" class="seg-btn" aria-pressed="false">Lost items</button>
+        </div>
+
+        <form id="browse-filter-form" class="browse-controls">
+          <div class="field">
+            <label for="browse-q">Search words</label>
+            <input id="browse-q" type="search" maxlength="100" placeholder="e.g. wallet, Sony, keys">
+          </div>
+          <div class="field">
+            <label for="browse-city">City or area</label>
+            <input id="browse-city" type="text" maxlength="100" placeholder="e.g. Hyderabad, Mumbai">
+          </div>
+          <div class="field">
+            <label for="browse-sort">Sort by</label>
+            <select id="browse-sort">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </div>
+          <div class="filter-submit-wrap">
+            <button type="submit" class="btn btn-primary">Search</button>
+          </div>
+        </form>
+
+        <div id="browse-category-chips" class="chips-row" aria-label="Filter by category"></div>
+      </div>
+
+      <div id="browse-results" class="gallery-grid section-block"></div>
+
+      <div class="load-more-wrap">
+        <button type="button" id="browse-load-more-btn" class="btn btn-secondary" hidden>Load more</button>
+      </div>
+    </section>
+
+    <!-- ITEM DETAIL VIEW -->
+    <section id="view-item" class="view-section" hidden>
+      <a href="#/browse" class="back-link">&larr; Back to Browse</a>
+      <div id="item-detail-card" class="card detail-card">
+        <h1 id="item-h1" tabindex="-1">Item Details</h1>
+        <div id="item-detail-body"></div>
+      </div>
+    </section>
+
+    <!-- REPORT WIZARD VIEW -->
+    <section id="view-report" class="view-section" hidden>
+      <div class="card wizard-card">
+        <div class="wizard-top">
+          <h1 id="report-h1" tabindex="-1">Report an Item</h1>
+          <div class="wizard-tools">
+            <span id="draft-saved-note" class="draft-note" hidden>Draft saved</span>
+            <button type="button" id="fill-example-btn" class="btn btn-secondary btn-sm">Fill example</button>
+            <button type="button" id="clear-draft-btn" class="btn btn-secondary btn-sm">Clear draft</button>
+          </div>
+        </div>
+
+        <ol id="wizard-progress" class="wizard-progress" aria-label="Report steps">
+          <li class="wiz-step" data-step="1" aria-current="step">1. Lost or found?</li>
+          <li class="wiz-step" data-step="2">2. What is it?</li>
+          <li class="wiz-step" data-step="3">3. Where &amp; when?</li>
+          <li class="wiz-step" data-step="4">4. Your details</li>
+        </ol>
+
+        <div id="claim-context-note" class="info-box" hidden></div>
+
+        <form id="report-wizard-form" novalidate>
+          <!-- Step 1 -->
+          <div id="wiz-panel-1" class="wiz-panel">
+            <h2>Did you lose or find this item?</h2>
+            <div class="kind-choice-grid">
+              <button type="button" id="wiz-choose-lost" class="choice-card active" aria-pressed="true">
+                <span class="choice-emoji" aria-hidden="true">&#128533;</span>
+                <strong>I lost something</strong>
+                <span class="muted">Looking for my missing item</span>
+              </button>
+              <button type="button" id="wiz-choose-found" class="choice-card" aria-pressed="false">
+                <span class="choice-emoji" aria-hidden="true">&#128588;</span>
+                <strong>I found something</strong>
+                <span class="muted">Helping return it to the owner</span>
+              </button>
+            </div>
+            <div class="wiz-nav">
+              <button type="button" id="wiz-next-1" class="btn btn-primary">Next: What is it?</button>
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div id="wiz-panel-2" class="wiz-panel" hidden>
+            <h2>What is the item?</h2>
+            <div class="field">
+              <label for="wiz-photo">Optional photo (helps AI fill details)</label>
+              <input id="wiz-photo" type="file" accept="image/*">
+              <p id="wiz-ai-note" class="ai-note" hidden></p>
+            </div>
+
+            <div class="field">
+              <span class="label-text">Choose a category</span>
+              <div id="wiz-category-tiles" class="cat-grid small-cat-grid" role="group" aria-label="Item categories"></div>
+              <input type="hidden" id="wiz-category" value="other">
+              <span id="wiz-cat-error" class="field-error" aria-live="polite"></span>
+            </div>
+
+            <div class="field">
+              <label for="wiz-description">Describe the item in your own words</label>
+              <textarea id="wiz-description" rows="3" maxlength="1000" required placeholder="Colour, brand, size, or anything easy to spot..."></textarea>
+              <span id="wiz-desc-error" class="field-error" aria-live="polite"></span>
+            </div>
+
+            <div class="wiz-nav">
+              <button type="button" id="wiz-back-2" class="btn btn-secondary">Back</button>
+              <button type="button" id="wiz-next-2" class="btn btn-primary">Next: Where &amp; when?</button>
+            </div>
+          </div>
+
+          <!-- Step 3 -->
+          <div id="wiz-panel-3" class="wiz-panel" hidden>
+            <h2>Where and when did it happen?</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="wiz-place">Place or landmark</label>
+                <input id="wiz-place" type="text" maxlength="160" required placeholder="e.g. Indiranagar Metro, City Park">
+                <span id="wiz-place-error" class="field-error" aria-live="polite"></span>
+              </div>
+              <div class="field">
+                <label for="wiz-city">City (optional)</label>
+                <input id="wiz-city" type="text" maxlength="80" placeholder="e.g. Bengaluru">
+              </div>
+              <div class="field">
+                <label for="wiz-occurred">Date and time</label>
+                <input id="wiz-occurred" type="datetime-local" required>
+                <span id="wiz-time-error" class="field-error" aria-live="polite"></span>
+              </div>
+              <div class="field">
+                <span class="label-text">GPS coordinates (optional)</span>
+                <button type="button" id="wiz-gps-btn" class="btn btn-secondary">
+                  <span aria-hidden="true">&#128205;</span> Use my location
+                </button>
+                <span id="wiz-gps-status" class="muted small-text"></span>
+              </div>
+            </div>
+
+            <div class="wiz-nav">
+              <button type="button" id="wiz-back-3" class="btn btn-secondary">Back</button>
+              <button type="button" id="wiz-next-3" class="btn btn-primary">Next: Your details</button>
+            </div>
+          </div>
+
+          <!-- Step 4 -->
+          <div id="wiz-panel-4" class="wiz-panel" hidden>
+            <h2>Your contact details &amp; review</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="wiz-name">Your name</label>
+                <input id="wiz-name" type="text" maxlength="80" required placeholder="e.g. Aarav">
+                <span id="wiz-name-error" class="field-error" aria-live="polite"></span>
+              </div>
+              <div class="field">
+                <label for="wiz-contact">Email or phone number</label>
+                <input id="wiz-contact" type="text" maxlength="120" required placeholder="Shared only after handover is confirmed">
+                <span id="wiz-contact-error" class="field-error" aria-live="polite"></span>
+              </div>
+            </div>
+
+            <div id="wiz-private-group" class="field" hidden>
+              <label for="wiz-private">Hidden detail only the real owner would know</label>
+              <p class="field-hint">Example: a sticker inside the case, initials, or what is inside a pocket. Never shown publicly.</p>
+              <textarea id="wiz-private" rows="2" maxlength="500"></textarea>
+            </div>
+
+            <div id="wiz-review-box" class="review-box"></div>
+
+            <div class="wiz-nav">
+              <button type="button" id="wiz-back-4" class="btn btn-secondary">Back</button>
+              <button type="submit" id="wiz-submit-btn" class="btn btn-primary">Submit report</button>
+            </div>
+          </div>
+        </form>
+
+        <div id="wiz-success-box" class="success-panel" hidden>
+          <h2><span aria-hidden="true">&#9989;</span> Report submitted!</h2>
+          <p id="wiz-success-number" class="lead-text"></p>
+          <div class="token-box">
+            <strong>Your secret key</strong>
+            <p class="muted">Keep this key. It proves the report is yours.</p>
+            <div class="token-row">
+              <code id="wiz-secret-key" class="token-code"></code>
+              <button type="button" id="wiz-copy-key-btn" class="btn btn-secondary btn-sm">Copy</button>
+            </div>
+          </div>
+          <p><strong>What happens next:</strong> Our AI checks for matches automatically and alerts you in My Reports and the notification bell.</p>
+          <div id="wiz-top-matches" class="stack-list"></div>
+          <a href="#/my-reports" class="btn btn-primary">Go to My Reports</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- MY REPORTS VIEW -->
+    <section id="view-my-reports" class="view-section" hidden>
+      <div class="section-header">
+        <h1 id="my-reports-h1" tabindex="-1">My Reports</h1>
+      </div>
+
+      <details class="card details-box">
+        <summary>Add a report from another device</summary>
+        <form id="add-device-report-form" class="details-inner form-grid">
+          <div class="field">
+            <label for="add-rep-id">Report number</label>
+            <input id="add-rep-id" type="number" min="1" required placeholder="e.g. 1">
+          </div>
+          <div class="field">
+            <label for="add-rep-key">Secret key</label>
+            <input id="add-rep-key" type="password" maxlength="128" required placeholder="e.g. demo-lost-wallet">
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary">Add report</button>
+          </div>
+        </form>
+      </details>
+
+      <div id="saved-reports-list" class="stack-list section-block"></div>
+
+      <div id="selected-report-detail" class="card section-block" hidden>
+        <div class="section-header">
+          <h2 id="selected-report-title">Report Details</h2>
+          <button type="button" id="remove-device-btn" class="btn btn-secondary btn-sm">Remove from this device</button>
+        </div>
+
+        <ol id="selected-report-stepper" class="progress-stepper"></ol>
+
+        <div class="grid-2 section-block">
+          <div>
+            <h3>Agent timeline</h3>
+            <ol id="my-timeline-list" class="timeline-list"></ol>
+          </div>
+          <div>
+            <h3>Notifications</h3>
+            <div id="my-report-notifs" class="stack-list"></div>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <h3>Matches</h3>
+          <div id="my-report-matches" class="stack-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VERIFY VIEW (reached only from a match) -->
+    <section id="view-verify" class="view-section" hidden>
+      <a href="#/my-reports" class="back-link">&larr; Back to My Reports</a>
+      <div class="card">
+        <h1 id="verify-h1" tabindex="-1">Verify Ownership</h1>
+        <p id="verify-attempts-left" class="attempts-text"></p>
+
+        <form id="verify-form" novalidate>
+          <div id="verify-questions-cards" class="stack-list"></div>
+          <div class="form-actions">
+            <button type="submit" id="verify-submit-btn" class="btn btn-primary">Check my answers</button>
+          </div>
+        </form>
+
+        <div id="verify-result-banner" class="outcome-box" hidden aria-live="polite"></div>
+
+        <div id="verify-pin-card" class="token-box" hidden>
+          <h2><span aria-hidden="true">&#128273;</span> Handover PIN</h2>
+          <p>Give this 6-digit code to the finder when you meet in a safe public place.</p>
+          <div class="token-row">
+            <code id="verify-pin-value" class="token-code pin-large"></code>
+            <button type="button" id="verify-copy-pin-btn" class="btn btn-secondary btn-sm">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HELP VIEW -->
+    <section id="view-help" class="view-section" hidden>
+      <h1 id="help-h1" tabindex="-1">Help &amp; Safety</h1>
+      <div class="grid-2">
+        <article class="card">
+          <h2>How it works</h2>
+          <ol class="plain-list">
+            <li>Submit a lost or found report and save your secret key.</li>
+            <li>Our AI matches items by photo, text, time, and location.</li>
+            <li>The owner answers private questions to unlock a 6-digit handover PIN.</li>
+            <li>Meet in public and let the finder enter the PIN to close the case.</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h2>Safety tips</h2>
+          <ul class="plain-list">
+            <li>Always meet in a busy public place during daylight hours.</li>
+            <li>Never share your secret key or private detail in public messages.</li>
+            <li>Never pay a reward or fee to inspect or claim an item.</li>
+          </ul>
+        </article>
+      </div>
+
+      <section class="card section-block" aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Frequently asked questions</h2>
+        <details class="faq-item">
+          <summary>Do I need an account or password?</summary>
+          <p>No. When you submit a report, you receive a private secret key stored on your device.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Why are ID card photos hidden?</summary>
+          <p>For privacy, documents and ID photos are never shown publicly. They are used only for private AI matching.</p>
+        </details>
+        <details class="faq-item">
+          <summary>What happens if AI is unavailable?</summary>
+          <p>Basic text matching still works and is clearly marked with a "Basic matching" badge. Verification requires AI and pauses safely until it is back.</p>
+        </details>
+      </section>
+
+      <section id="privacy-section" class="card section-block" aria-labelledby="privacy-heading">
+        <h2 id="privacy-heading">Privacy note</h2>
+        <p>
+          Uploaded photos have location metadata (EXIF) removed automatically. Your phone number or email is shared only after ownership is verified and handover is confirmed.
+        </p>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Lost &amp; Found Detective &middot; Some listings are sample data for demo.</p>
+      <div class="footer-links">
+        <a href="#/help">Help</a>
+        <a href="#/help">Privacy</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
