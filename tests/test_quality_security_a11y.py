@@ -114,7 +114,8 @@ def test_state_machine_missing_entities_return_404(tmp_path: Path) -> None:
 
 def test_frontend_accessibility_and_xss_invariants() -> None:
     html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
-    js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
+    js_files = list((ROOT_DIR / "static").rglob("*.js"))
+    js = "\n".join(p.read_text(encoding="utf-8") for p in js_files)
     css = (ROOT_DIR / "static" / "style.css").read_text(encoding="utf-8")
 
     # Semantic landmarks, skip link, live regions, and form error bindings

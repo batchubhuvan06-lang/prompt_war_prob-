@@ -1,20 +1,22 @@
-"use strict";
-
-(function () {
-  const DEFAULT_CATEGORIES = [
-    { id: "phones", emoji: "\uD83D\uDCF1", label: "Phones" },
-    { id: "wallets", emoji: "\uD83D\uDC5B", label: "Wallets" },
-    { id: "keys", emoji: "\uD83D\uDD11", label: "Keys" },
-    { id: "bags", emoji: "\uD83C\uDF92", label: "Bags" },
-    { id: "electronics", emoji: "\uD83C\uDFA7", label: "Electronics" },
-    { id: "jewellery_watches", emoji: "\u231A", label: "Jewellery & Watches" },
-    { id: "glasses", emoji: "\uD83D\uDC53", label: "Glasses" },
-    { id: "documents_ids", emoji: "\uD83E\uDEAA", label: "Documents & IDs" },
-    { id: "clothing", emoji: "\uD83E\uDDE5", label: "Clothing" },
-    { id: "toys_kids", emoji: "\uD83E\uDDF8", label: "Toys & Kids" },
-    { id: "umbrellas_bottles", emoji: "\u2602\uFE0F", label: "Umbrellas & Bottles" },
-    { id: "other", emoji: "\uD83D\uDCE6", label: "Other" },
-  ];
+import {
+  DEFAULT_CATEGORIES,
+  apiFetch,
+  getSavedReports,
+  removeReportFromDevice,
+  saveReportToDevice,
+  storageGet,
+  storageSet,
+  timeAgo,
+} from "./js/utils.js";
+import {
+  buildItemCard,
+  copyWithFeedback,
+  createCategoryChip,
+  createEl,
+  setFieldError,
+  setStatus as renderStatusBanner,
+  showSkeletons,
+} from "./js/dom.js";
 
   let categories = DEFAULT_CATEGORIES;
   let browseState = { kind: "found", category: "", q: "", city: "", sort: "newest", page: 1 };
@@ -35,117 +37,12 @@
   const navLinks = Array.from(document.querySelectorAll(".nav-link"));
   const statusBanner = document.getElementById("status-banner");
 
-  function storageGet(key, fallback) {
-    try {
-      const val = window.localStorage.getItem(key);
-      return val !== null ? val : fallback;
-    } catch (_) {
-      return fallback;
-    }
-  }
-
-  function storageSet(key, val) {
-    try {
-      window.localStorage.setItem(key, val);
-    } catch (_) {}
-  }
-
-  function getSavedReports() {
-    try {
-      return JSON.parse(storageGet("lf_saved_reports", "[]")) || [];
-    } catch (_) {
-      return [];
-    }
-  }
-
-  function saveReportToDevice(entry) {
-    const list = getSavedReports().filter((r) => r.id !== entry.id);
-    list.unshift(entry);
-    storageSet("lf_saved_reports", JSON.stringify(list));
-  }
-
-  function removeReportFromDevice(reportId) {
-    const list = getSavedReports().filter((r) => r.id !== reportId);
-    storageSet("lf_saved_reports", JSON.stringify(list));
-  }
-
-  function createEl(tag, className, text) {
-    const el = document.createElement(tag);
-    if (className) el.className = className;
-    if (text !== undefined && text !== null) el.textContent = String(text);
-    return el;
-  }
-
-  function createCategoryChip(category, isActive, onClick) {
-    const btn = createEl("button", `chip-btn${isActive ? " active" : ""}`);
-    btn.type = "button";
-    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
-    const em = createEl("span", "", category.emoji);
-    em.setAttribute("aria-hidden", "true");
-    btn.appendChild(em);
-    btn.appendChild(createEl("span", "", category.label));
-    btn.addEventListener("click", onClick);
-    return btn;
-  }
-
-  function setFieldError(inputId, errorId, message) {
-    const input = document.getElementById(inputId);
-    const errEl = document.getElementById(errorId);
-    if (errEl) errEl.textContent = message || "";
-    if (input) {
-      if (message) input.setAttribute("aria-invalid", "true");
-      else input.removeAttribute("aria-invalid");
-    }
-    return Boolean(message);
-  }
-
-  function copyWithFeedback(buttonEl, text, label) {
-    if (!text) return;
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        const orig = buttonEl.textContent;
-        buttonEl.textContent = "Copied!";
-        setStatus(`${label} copied to clipboard.`, "info");
-        setTimeout(() => { buttonEl.textContent = orig; }, 2000);
-      }).catch(() => {
-        setStatus("Could not copy automatically. Please select and copy manually.", "warning");
-      });
-    }
-  }
-
   function setStatus(message, type) {
-    if (!message) {
-      statusBanner.hidden = true;
-      statusBanner.textContent = "";
-      return;
-    }
-    statusBanner.textContent = message;
-    statusBanner.className = `status-banner ${type || "info"}`;
-    statusBanner.hidden = false;
+    renderStatusBanner(statusBanner, message, type);
   }
 
-  async function apiFetch(url, options) {
-    let res;
-    try {
-      res = await fetch(url, options);
-    } catch (_) {
-      throw new Error("Could not connect to the server. Please check your internet and try again.");
-    }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (res.status === 401) throw new Error("Please add your report's secret key first.");
-      if (res.status === 429) throw new Error("Too many requests right now. Please wait a moment.");
-      if (typeof data.detail === "string") throw new Error(data.detail);
-      throw new Error("Please check your details and try again.");
-    }
-    return data;
-  }
-
-  function timeAgo(isoStr) {
-    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000));
-    if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))} minutes ago`;
-    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} hours ago`;
-    return `${Math.floor(diffSec / 86400)} days ago`;
+  function renderItemCard(item) {
+    return buildItemCard(item, categoryMeta);
   }
 
   function categoryMeta(catId) {
@@ -240,46 +137,6 @@
 
   window.addEventListener("hashchange", navigate);
 
-  /* Cards */
-  function buildItemCard(item) {
-    const a = createEl("a", "card item-card");
-    a.href = `#/item/${item.id}`;
-    if (item.has_image && item.thumbnail_url) {
-      const img = document.createElement("img");
-      img.src = item.thumbnail_url;
-      img.alt = `${item.category} ${item.kind} item in ${item.city || item.place}`;
-      img.className = "item-thumb";
-      img.loading = "lazy";
-      a.appendChild(img);
-    } else {
-      const ph = createEl("div", "item-placeholder", categoryMeta(item.category).emoji);
-      ph.setAttribute("aria-hidden", "true");
-      a.appendChild(ph);
-    }
-
-    const badges = createEl("div", "badge-row");
-    badges.appendChild(
-      createEl("span", `badge badge-${item.kind}`, item.kind === "found" ? "Found" : "Lost")
-    );
-    const meta = categoryMeta(item.category);
-    badges.appendChild(createEl("span", "badge", `${meta.emoji} ${meta.label}`));
-    if (item.is_sample) badges.appendChild(createEl("span", "badge badge-sample", "Sample"));
-    a.appendChild(badges);
-
-    a.appendChild(createEl("strong", "", item.short_summary));
-    a.appendChild(createEl("span", "muted small-text", `${item.city || item.place} · ${timeAgo(item.occurred_at)}`));
-    return a;
-  }
-
-  function showSkeletons(container, count) {
-    container.textContent = "";
-    for (let i = 0; i < count; i++) {
-      const sk = createEl("div", "skeleton");
-      sk.setAttribute("aria-hidden", "true");
-      container.appendChild(sk);
-    }
-  }
-
   /* HOME */
   async function loadHome() {
     const chipsWrap = document.getElementById("home-category-chips");
@@ -319,11 +176,11 @@
       document.getElementById("stat-recovered").textContent = String(stats.recovered_count);
 
       foundEl.textContent = "";
-      (foundRes.items.length ? foundRes.items : []).forEach((it) => foundEl.appendChild(buildItemCard(it)));
+      (foundRes.items.length ? foundRes.items : []).forEach((it) => foundEl.appendChild(renderItemCard(it)));
       if (!foundRes.items.length) foundEl.appendChild(createEl("p", "muted", "No found items yet."));
 
       lostEl.textContent = "";
-      (lostRes.items.length ? lostRes.items : []).forEach((it) => lostEl.appendChild(buildItemCard(it)));
+      (lostRes.items.length ? lostRes.items : []).forEach((it) => lostEl.appendChild(renderItemCard(it)));
       if (!lostRes.items.length) lostEl.appendChild(createEl("p", "muted", "No lost items yet."));
     } catch (err) {
       setStatus(err.message, "error");
@@ -423,7 +280,7 @@
       if (data.items.length === 0 && !append) {
         results.appendChild(createEl("p", "muted", "No items match your filters. Try clearing a filter."));
       } else {
-        data.items.forEach((it) => results.appendChild(buildItemCard(it)));
+        data.items.forEach((it) => results.appendChild(renderItemCard(it)));
       }
       const shown = results.querySelectorAll(".item-card").length;
       loadMoreBtn.hidden = shown >= data.total;
@@ -777,7 +634,7 @@
 
   document.getElementById("wiz-copy-key-btn").addEventListener("click", (e) => {
     const txt = document.getElementById("wiz-secret-key").textContent.trim();
-    copyWithFeedback(e.currentTarget, txt, "Secret key");
+    copyWithFeedback(e.currentTarget, txt, "Secret key", setStatus);
   });
 
   /* MY REPORTS */
@@ -1046,7 +903,7 @@
 
   document.getElementById("verify-copy-pin-btn").addEventListener("click", (e) => {
     const pin = document.getElementById("verify-pin-value").textContent.trim();
-    copyWithFeedback(e.currentTarget, pin, "Handover PIN");
+    copyWithFeedback(e.currentTarget, pin, "Handover PIN", setStatus);
   });
 
   /* BELL */
@@ -1112,4 +969,3 @@
   }
 
   boot();
-})();
